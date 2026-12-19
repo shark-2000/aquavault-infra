@@ -1,0 +1,23 @@
+# Downloaded Terraform providers
+.terraform/
+
+# State files
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info
+
+# Variables
+*.tfvars
+*.tfvars.json
+
+# Saved execution plans
+tfplan
+*.tfplan
+
+# Credentials
+*.pem
+*.key
+.env
+
+# Logs
+*.log
