@@ -54,3 +54,20 @@ resource "oci_core_security_list" "aquavault" {
     destination = "0.0.0.0/0"
   }
 }
+
+
+resource "oci_core_subnet" "aquavault" {
+  compartment_id = var.tenancy_ocid
+  vcn_id         = oci_core_vcn.aquavault.id
+  display_name   = "aquavault-public-subnet"
+  cidr_block     = "10.50.1.0/24"
+  dns_label      = "public"
+
+  prohibit_public_ip_on_vnic = false
+
+  route_table_id = oci_core_route_table.aquavault.id
+
+  security_list_ids = [
+    oci_core_security_list.aquavault.id
+  ]
+}

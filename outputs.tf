@@ -6,3 +6,8 @@ output "vcn_id" {
   description = "OCID of the Aquavault VCN"
   value       = oci_core_vcn.aquavault.id
 }
+
+output "subnet_id" {
+  description = "Aquavault public subnet OCID"
+  value       = oci_core_subnet.aquavault.id
+}
