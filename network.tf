@@ -32,3 +32,25 @@ resource "oci_core_route_table" "aquavault" {
     network_entity_id = oci_core_internet_gateway.aquavault.id
   }
 }
+
+
+resource "oci_core_security_list" "aquavault" {
+  compartment_id = var.tenancy_ocid
+  vcn_id         = oci_core_vcn.aquavault.id
+  display_name   = "aquavault-security"
+
+  ingress_security_rules {
+    protocol = "6"
+    source   = var.admin_cidr
+
+    tcp_options {
+      min = 22
+      max = 22
+    }
+  }
+
+  egress_security_rules {
+    protocol    = "all"
+    destination = "0.0.0.0/0"
+  }
+}
