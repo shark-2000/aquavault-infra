@@ -11,3 +11,11 @@ resource "oci_core_vcn" "aquavault" {
     ManagedBy = "Terraform"
   }
 }
+
+
+resource "oci_core_internet_gateway" "aquavault" {
+  compartment_id = var.tenancy_ocid
+  vcn_id         = oci_core_vcn.aquavault.id
+  display_name   = "aquavault-igw"
+  enabled        = true
+}
