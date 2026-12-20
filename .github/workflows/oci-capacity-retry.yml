@@ -6,8 +6,14 @@ on:
       source:
         description: Trigger source
         required: false
-        type: string
+        type: choice
+        options: [manual, native-chain]
         default: manual
+      not_before:
+        description: Internal earliest retry timestamp (Unix seconds)
+        required: false
+        type: string
+        default: ''
   schedule:
     - cron: '2,17,32,47 * * * *'
 
@@ -15,12 +21,34 @@ permissions:
   contents: read
 
 concurrency:
-  group: aquavault-oci-capacity-retry
+  group: aquavault-oci-capacity-retry-${{ github.event_name == 'schedule' && vars.OCI_NATIVE_CHAIN_ENABLED == 'true' && 'standby' || 'main' }}
   cancel-in-progress: false
 
 jobs:
+  delay:
+    if: vars.OCI_RETRY_ENABLED == 'true' && vars.OCI_NATIVE_CHAIN_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.source == 'native-chain'
+    environment: oci-retry-delay
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Verify the native wait elapsed
+        env:
+          NOT_BEFORE: ${{ inputs.not_before }}
+        run: |
+          if ! [[ "$NOT_BEFORE" =~ ^[0-9]{10}$ ]] || (( $(date +%s) < NOT_BEFORE )); then
+            echo "::error::Retry started too early. Configure the oci-retry-delay environment with a 15-minute wait timer."
+            exit 1
+          fi
+
   retry:
-    if: vars.OCI_RETRY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    needs: delay
+    if: >-
+      ${{ always() && !cancelled() && vars.OCI_RETRY_ENABLED == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && vars.OCI_NATIVE_CHAIN_ENABLED != 'true' && needs.delay.result == 'skipped') ||
+       (github.event_name == 'workflow_dispatch' && inputs.source == 'manual' && needs.delay.result == 'skipped') ||
+       (github.event_name == 'workflow_dispatch' && inputs.source == 'native-chain' && vars.OCI_NATIVE_CHAIN_ENABLED == 'true' && needs.delay.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     permissions:
@@ -55,3 +83,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh workflow disable oci-capacity-retry.yml
+      - name: Queue next native retry
+        if: success() && vars.OCI_NATIVE_CHAIN_ENABLED == 'true' && steps.launch.outputs.retry == 'true' && steps.launch.outputs.ready != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          not_before=$(( $(date +%s) + 900 ))
+          gh workflow run oci-capacity-retry.yml --ref main -f source=native-chain -f not_before="$not_before"

@@ -99,6 +99,8 @@ def main():
             notice(i, compute, network)
         else:
             print("Target already exists; no launch attempted. State:", i.lifecycle_state)
+            if i.lifecycle_state in ("PROVISIONING", "STARTING"):
+                output("retry", "true")
         return
     if any(i.shape == SHAPE and i.lifecycle_state != "TERMINATED" for i in instances):
         raise RuntimeError("Another A1 instance exists in the root compartment; check quota.")
@@ -144,12 +146,13 @@ def main():
                 retry_strategy=oci.retry.NoneRetryStrategy()).data
         except oci.exceptions.ServiceError as exc:
             if capacity_error(exc):
-                print("Out of host capacity; next scheduled run will retry.")
+                print("Out of host capacity; next retry will check again.")
                 if (cpu, ram) != sizes[-1]:
                     time.sleep(10)
                 continue
             if exc.status == 429:
-                print("Rate limited; deferring to next scheduled run.")
+                print("Rate limited; deferring to next retry.")
+                output("retry", "true")
                 return
             raise
         print("Launch accepted. Checking lifecycle once; no additional launches this run.")
@@ -158,7 +161,11 @@ def main():
             notice(instance, compute, network)
         else:
             print("Instance state:", instance.lifecycle_state)
+            if instance.lifecycle_state in ("PROVISIONING", "STARTING"):
+                output("retry", "true")
         return
+    # Every configured size received a capacity rejection.
+    output("retry", "true")
 
 
 if __name__ == "__main__":

@@ -32,30 +32,30 @@ Then set repository **variables**:
 |---|---|
 | OCI_FREE_ONLY_CONFIRMED | true, only after the checks above |
 | OCI_RETRY_ENABLED | true to start retries; absent or false skips the job |
+| OCI_NATIVE_CHAIN_ENABLED | true only after the GitHub environment wait timer is configured; otherwise native cron remains the fallback |
 | OCI_ALLOW_SMALL_FALLBACK | true only if you accept a smaller 1 OCPU / 6 GB VM after a capacity rejection; default false |
 
 Open Actions > Aquavault OCI A1 capacity retry > Run workflow > main.
-A capacity rejection is an expected outcome, not an authentication error. The schedule retries every 15 minutes at minutes 02, 17, 32 and 47 (UTC); GitHub may delay or drop scheduled runs. A 429 waits until the next scheduled run; other API errors fail that run without further launch requests. Disable the workflow and investigate repeated errors.
+A capacity rejection is an expected outcome, not an authentication error. Until native chaining is enabled, the fallback cron requests a retry every 15 minutes at minutes 02, 17, 32 and 47 (UTC); GitHub may delay or drop scheduled runs. The native chain uses a GitHub Environment wait timer instead. A 429 queues the next retry; other API errors stop the chain without further launch requests. Disable the workflow and investigate errors.
 
 When OCI accepts a launch, the script stops making launch requests. Later runs check the instance by name before attempting another launch. When it reaches RUNNING, the workflow sends an optional email and disables itself; the public IP can always be obtained from OCI Compute. A STOPPED or otherwise existing instance is not replaced automatically. If email or workflow disabling fails, inspect the Actions log and disable manually. No SMTP credentials are necessary for provisioning.
 
-## External scheduler (Cloudflare Workers Free)
+## GitHub-native retry chain
 
-The Worker in `provisioning/scheduler` independently requests a GitHub workflow dispatch every 15 minutes. It does not access OCI or run Terraform. It skips an already-running or recent retry and stops dispatching when GitHub disables the workflow. It has no public HTTP endpoint. GitHub's existing cron remains enabled as a temporary fallback until the first Cloudflare dispatch is verified; remove the native `schedule` block after validation. The workflow's concurrency group and existing-instance checks remain unchanged.
+No Cloudflare, external cron, new token, server or sleeping runner is required. GitHub's native Environment wait timer delays each follow-up attempt by 15 minutes without consuming runner time. The workflow uses the built-in repository-scoped GITHUB_TOKEN with Actions write permission to dispatch its next run. Only expected capacity rejection, rate limiting or provisioning/starting lifecycle states request a follow-up. Once RUNNING, the workflow disables itself; unexpected errors or terminal states stop the chain.
 
-1. In GitHub's fine-grained token settings create an expiring token for **only** `shark-2000/aquavault-infra`, with repository permission **Actions: Read and write** (metadata read is automatic). Do not grant contents write or use a broad classic token.
-2. From the repository checkout, using an installed Node.js LTS version, run these commands in PowerShell:
+One-time configuration **inside GitHub** (from an authenticated GitHub CLI with repository admin permission):
 
 ```powershell
-cd provisioning/scheduler
-npx wrangler login
-npx wrangler deploy
-npx wrangler secret put GITHUB_DISPATCH_TOKEN
+$repo = "shark-2000/aquavault-infra"
+gh api --method PUT "repos/$repo/environments/oci-retry-delay" -F wait_timer=15
+gh variable set OCI_NATIVE_CHAIN_ENABLED --body true -R $repo
+gh workflow run oci-capacity-retry.yml -R $repo --ref main -f source=manual
 ```
 
-Paste the token only into Wrangler's secret prompt. Do not commit it or paste it into chat. The Worker will not dispatch until the secret exists. Confirm the Worker is on the Free plan, then check its Cron Triggers and the GitHub Actions history for a run named `OCI A1 retry (cloudflare)`. The first scheduler tick may take time to propagate. Once confirmed, remove only the native GitHub `schedule` block, leaving `workflow_dispatch` available.
+Alternatively create environment `oci-retry-delay` under Settings > Environments, enable the Wait timer for 15 minutes, add the repository variable `OCI_NATIVE_CHAIN_ENABLED=true`, and run the workflow manually. The first manual run is immediate. Subsequent runs display `OCI A1 retry (native-chain)` and have a waiting delay job before any OCI call. The guard fails closed if that delay hasn't elapsed, preventing rapid redispatch if the environment is misconfigured.
 
-To pause everything use `gh workflow disable oci-capacity-retry.yml` from the repository; the Worker checks that state and will skip dispatches. After the VM is ready, delete the Cloudflare Worker and revoke its GitHub token. Keep the OCI API-signing key and SMTP credentials in GitHub Secrets only.
+Native cron runs are skipped while the chain is enabled to avoid competing dispatches. The workflow serializes provisioning attempts. Each retry targets at least 15 minutes after the preceding dispatch; GitHub queue delays and job runtime may lengthen the interval. If an unexpected error stops the chain, inspect the logs before starting another manual run. To pause, set `OCI_RETRY_ENABLED=false` and cancel any currently waiting/running workflow if needed. To return to best-effort native cron, set `OCI_NATIVE_CHAIN_ENABLED=false`. The GitHub workflow may still require a runner to become available; exact execution timing is not guaranteed.
 
 ## Restore Terraform ownership
 
