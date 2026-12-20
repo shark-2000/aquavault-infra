@@ -6,7 +6,7 @@ This optional GitHub Actions workflow attempts to provision the Mumbai A1 identi
 
 - Confirm this is a Free Tier-only account, Mumbai is the home region, and **no other A1 allocation** is using the allowance (including other compartments).
 - Check block/boot volumes across the tenancy: the 50 GB balanced boot disk must fit within the 200 GB allowance. Check Oracle's current [Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm). The default 2 OCPU / 12 GB size fits the documented A1 monthly allowance only if unused elsewhere. Paid accounts or other existing usage can incur charges.
-- Verify GitHub Actions included usage and set a zero-overage spending guard where available. The private repository is intentional. The two-hour schedule gives up to 372 runs/31-day month, each with a four-minute job timeout (up to approximately 1,488 runner minutes before any rounding, other workflows or future policy changes). This is not a guarantee of zero spend. Do not use an indefinite one-minute loop.
+- Verify GitHub Actions included usage and set a zero-overage spending guard where available. The 15-minute schedule gives up to 2,976 runs/31-day month, each with a four-minute job timeout (up to approximately 11,904 runner minutes before other workflows or policy changes). Standard GitHub-hosted runners are free for public repositories; private repositories consume included usage. Never publish credentials or Terraform state. Do not use an indefinite one-minute loop.
 - Do not run local Terraform compute apply or another provisioning script concurrently.
 - Use a dedicated API key and minimally privileged OCI identity where feasible; revoke the automation key after provisioning. Never commit a private key.
 
@@ -35,7 +35,7 @@ Then set repository **variables**:
 | OCI_ALLOW_SMALL_FALLBACK | true only if you accept a smaller 1 OCPU / 6 GB VM after a capacity rejection; default false |
 
 Open Actions > Aquavault OCI A1 capacity retry > Run workflow > main.
-A capacity rejection is an expected outcome, not an authentication error. The schedule retries at minute 17 every two hours (UTC); GitHub may delay runs. A 429 waits until the next scheduled run; other API errors fail that run without further launch requests. Disable the workflow and investigate repeated errors.
+A capacity rejection is an expected outcome, not an authentication error. The schedule retries every 15 minutes at minutes 02, 17, 32 and 47 (UTC); GitHub may delay or drop scheduled runs. A 429 waits until the next scheduled run; other API errors fail that run without further launch requests. Disable the workflow and investigate repeated errors.
 
 When OCI accepts a launch, the script stops making launch requests. Later runs check the instance by name before attempting another launch. When it reaches RUNNING, the workflow sends an optional email and disables itself; the public IP can always be obtained from OCI Compute. A STOPPED or otherwise existing instance is not replaced automatically. If email or workflow disabling fails, inspect the Actions log and disable manually. No SMTP credentials are necessary for provisioning.
 
