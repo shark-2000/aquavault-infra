@@ -39,6 +39,24 @@ A capacity rejection is an expected outcome, not an authentication error. The sc
 
 When OCI accepts a launch, the script stops making launch requests. Later runs check the instance by name before attempting another launch. When it reaches RUNNING, the workflow sends an optional email and disables itself; the public IP can always be obtained from OCI Compute. A STOPPED or otherwise existing instance is not replaced automatically. If email or workflow disabling fails, inspect the Actions log and disable manually. No SMTP credentials are necessary for provisioning.
 
+## External scheduler (Cloudflare Workers Free)
+
+The Worker in `provisioning/scheduler` independently requests a GitHub workflow dispatch every 15 minutes. It does not access OCI or run Terraform. It skips an already-running or recent retry and stops dispatching when GitHub disables the workflow. It has no public HTTP endpoint. GitHub's existing cron remains enabled as a temporary fallback until the first Cloudflare dispatch is verified; remove the native `schedule` block after validation. The workflow's concurrency group and existing-instance checks remain unchanged.
+
+1. In GitHub's fine-grained token settings create an expiring token for **only** `shark-2000/aquavault-infra`, with repository permission **Actions: Read and write** (metadata read is automatic). Do not grant contents write or use a broad classic token.
+2. From the repository checkout, using an installed Node.js LTS version, run these commands in PowerShell:
+
+```powershell
+cd provisioning/scheduler
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put GITHUB_DISPATCH_TOKEN
+```
+
+Paste the token only into Wrangler's secret prompt. Do not commit it or paste it into chat. The Worker will not dispatch until the secret exists. Confirm the Worker is on the Free plan, then check its Cron Triggers and the GitHub Actions history for a run named `OCI A1 retry (cloudflare)`. The first scheduler tick may take time to propagate. Once confirmed, remove only the native GitHub `schedule` block, leaving `workflow_dispatch` available.
+
+To pause everything use `gh workflow disable oci-capacity-retry.yml` from the repository; the Worker checks that state and will skip dispatches. After the VM is ready, delete the Cloudflare Worker and revoke its GitHub token. Keep the OCI API-signing key and SMTP credentials in GitHub Secrets only.
+
 ## Restore Terraform ownership
 
 The network resources remain in your **local Terraform state**. The SDK-created VM is not there yet. Do not run terraform apply on a compute configuration before importing it.

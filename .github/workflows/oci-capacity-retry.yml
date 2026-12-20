@@ -1,6 +1,13 @@
 name: Aquavault OCI A1 capacity retry
+run-name: OCI A1 retry (${{ inputs.source || github.event_name }})
 on:
   workflow_dispatch:
+    inputs:
+      source:
+        description: Trigger source
+        required: false
+        type: string
+        default: manual
   schedule:
     - cron: '2,17,32,47 * * * *'
 
